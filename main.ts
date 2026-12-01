@@ -1,52 +1,14 @@
-// Rubik's Cube solver entry for make.fun's "Build the best Rubik's Cube solver, 29 November 2026".
-//
-// Approach (my own driver; the two-phase search itself is the kit's baseline,
-// twophase.mjs / cube.mjs, MIT, see NOTICE):
-//   Herbert Kociemba's two-phase algorithm finds a first solution of up to 22 moves
-//   quickly, but the first solution it finds is usually 20-22 moves, while the
-//   scrambles here are only 16-18 moves long (par is scramble length - 2, i.e.
-//   14-16), so a 22-move answer scores only ~525-625 of 1,000 points per cube.
-//   Two deterministic tricks shorten it a lot:
-//     1. Whole-cube rotations: the two-phase subgroup treats the U/D axis
-//        specially, so solving the same cube viewed from each of its 24
-//        orientations gives 24 genuinely different solutions. A move string
-//        found for a rotated cube is conjugated back (both conjugation
-//        directions are tried, the one that replays to a solved cube wins)
-//        and verified by replaying it on the original cube.
-//     2. A fixed node budget: instead of stopping at the first solution, the
-//        search keeps looking for shorter ones until a fixed number of search
-//        nodes is spent. The search counts nodes, never the clock, so two runs
-//        of this program write byte-identical outputs.
-//   Per cube we try all 24 orientations with a 1,250,000-node budget each and
-//   keep the shortest verified solution, searching only up to 20 moves (a
-//   21- or 22-move answer scores so little that the nodes are better spent
-//   looking for shorter ones). The two-phase search also tries its moves in
-//   reverse order, which explores a different part of the tree and finds
-//   shorter solutions on some cubes. On the kit's practice set this scores
-//   about 685,000 of 1,000,000 (baseline: about 558,000; first version of
-//   this entry: about 671,000), in about 20 seconds locally for all 10 cubes
-//   (limit is 60 s for the whole set). A fresh random set of 10 scrambles
-//   scores about 681,000, so the improvement is not fitted to the practice set.
-//
-// Input/output (from the kit's RULES.txt): a set holds 10 instances i001-i010;
-// each instance's files are under <input>/<id>/, cube.txt holding the 54-letter
-// facelet string (Kociemba order, faces U, R, F, D, L, B). The program writes
-// <output>/<id>/solution.txt: moves separated by white space, each a face letter
-// (U, R, F, D, L, B) alone for a clockwise quarter turn, with 2 for a half turn
-// or ' for a counter-clockwise quarter turn. Input/output directories come from
-// MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR, defaulting to /input and /output.
-
+// Deterministic two-phase solver; derived from the supplied MIT baseline.
+// Three axes, original and inverse states, fixed work budgets, and pre-moves.
+// Only input facelets are used. No clock, reference pars, or stored test data.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Cube, moveName } from './cube.mjs';
-import { initTables, solve } from './twophase.mjs';
+import { initTables, solve, lower1 } from './twophase.mjs';
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-// Fixed, deterministic search budgets (node counts, never wall-clock time).
-const MAX_LENGTH = 20;
-const NODES_PER_ROTATION = 1250000;
 
 // ---------------------------------------------------------------- whole-cube rotations
 // A facelet is located by its 3-D position and its face's outward normal.
@@ -148,26 +110,76 @@ function conjugateBack(moves, perm, facelets) {
 }
 
 // ---------------------------------------------------------------- solve one cube
-function solveCube(facelets, rots) {
-  let best = null;
-  let bestLen = Infinity;
-  for (const perm of rots) {
-    const rotated = Cube.fromFacelets(rotateFacelets(facelets, perm));
-    if (rotated === null) continue;
-    const { moves } = solve(rotated, { maxLength: MAX_LENGTH, nodes: NODES_PER_ROTATION, first: false });
-    if (!moves) continue;
-    const back = conjugateBack(moves, perm, facelets);
-    if (back !== null && back.length < bestLen) {
-      best = back;
-      bestLen = back.length;
-    }
+function inverse(cube) {
+  const c = new Cube();
+  for(let i=0;i<8;i++){c.cp[cube.cp[i]]=i;c.co[cube.cp[i]]=(3-cube.co[i])%3;}
+  for(let i=0;i<12;i++){c.ep[cube.ep[i]]=i;c.eo[cube.ep[i]]=cube.eo[i];}
+  return c;
+}
+function invertMoves(moves) {return moves.slice().reverse().map(m=>m-m%3+2-m%3);}
+function normalize(moves) {
+  const out=[];
+  for(const m of moves) {
+    const f=(m/3)|0; let i=out.length-1;
+    while(i>=0 && ((out[i]/3)|0)===(f+3)%6) i--;
+    if(i>=0 && ((out[i]/3)|0)===f) {
+      const power=(out[i]%3+m%3+2)%4;
+      if(power===0) out.splice(i,1); else out[i]=f*3+power-1;
+    } else out.push(m);
   }
-  if (best === null) {
-    // Fallback: the plain first solution on the unrotated cube. Only reached
-    // when no rotation found anything within its node budget.
-    const cube = Cube.fromFacelets(facelets);
-    const { moves } = solve(cube, { maxLength: MAX_LENGTH, first: true });
-    if (moves && Cube.fromFacelets(facelets).apply(moves).isSolved()) best = moves;
+  return out;
+}
+function solveCube(facelets, rots) {
+  const cube=Cube.fromFacelets(facelets);
+  let best=null;
+  const fallback=solve(cube,{maxLength:26,nodes:2000000,first:true}).moves;
+  if(fallback && cube.clone().apply(fallback).isSolved()) best=fallback;
+  const inv=inverse(cube).toFacelets();
+  const axes=[]; const seen=new Set();
+  for(const perm of rots) {const f=faceMap(perm).indexOf(0)%3;if(!seen.has(f)){seen.add(f);axes.push(perm);}}
+  const tasks=[];
+  for(const perm of axes) for(const reverse of [false,true]) {
+    const source=reverse?inv:facelets;
+    const rotated=Cube.fromFacelets(rotateFacelets(source,perm));
+    tasks.push({perm,reverse,source,rotated});
+  }
+  function attempt(task, pre, budget, cached=null) {
+    const {perm,reverse,source,rotated}=task;
+    let state=rotated;
+    if(cached)state=cached;else if(pre.length){state=new Cube().apply(pre);state.cornerMultiply(rotated).edgeMultiply(rotated);}
+    const maxLength=Math.min(20,best?best.length-1:20)-pre.length;
+    const {moves}=solve(state,{maxLength,nodes:budget,target:14-pre.length});
+    if(!moves)return;
+    let back=conjugateBack(normalize(moves.concat(pre)),perm,source);
+    if(back && reverse)back=invertMoves(back);
+    if(back && (!best || back.length<best.length) && cube.clone().apply(back).isSolved())best=back;
+  }
+  for(const task of tasks){attempt(task,[],1800000);if(best && best.length<=14)return best;}
+  for(const m of [3,5,6,8,12,14,15,17]) for(const task of tasks){attempt(task,[m],600000);if(best && best.length<=14)return best;}
+  if(best && best.length>=17) {
+    const candidates=[];
+    const sides=[3,5,6,8,12,14,15,17];
+    for(const m of sides) for(let n=0;n<18;n++) {
+      const f=(m/3)|0,g=(n/3)|0;
+      if(f===g || (f%3===g%3 && sides.includes(n) && f>g))continue;
+      for(const task of tasks){
+        const pre=[m,n];
+        const state=new Cube().apply(pre);state.cornerMultiply(task.rotated).edgeMultiply(task.rotated);
+        candidates.push({task,pre,state,h:lower1(state),budget:sides.includes(n)?100000:25000});
+      }
+    }
+    candidates.sort((a,b)=>a.h-b.h);
+    for(const c of candidates){attempt(c.task,c.pre,c.budget,c.state);if(best && best.length<=16)return best;}
+  }
+  // Only reached on a failed initial sweep: reserve bounded fallback work.
+  if(!best){
+    for(const task of tasks){
+      const result=solve(task.rotated,{maxLength:26,nodes:2000000,first:true}).moves;
+      if(!result)continue;
+      let back=conjugateBack(normalize(result),task.perm,task.source);
+      if(back && task.reverse)back=invertMoves(back);
+      if(back && cube.clone().apply(back).isSolved()){best=back;break;}
+    }
   }
   return best;
 }
