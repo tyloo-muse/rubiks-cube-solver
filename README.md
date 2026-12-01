@@ -27,14 +27,23 @@ deterministic things on top of it:
 2. **A fixed node budget.** Instead of stopping at the first solution, the
    search keeps looking for shorter ones until 1,250,000 search nodes are
    spent per orientation. The search counts nodes, never the clock, so two
-   runs write byte-identical outputs.
+   runs write byte-identical outputs. The search is capped at 20 moves (a
+   21- or 22-move answer scores so little the nodes are better spent looking
+   for shorter ones), and phase 1 and phase 2 try their moves in reverse
+   order, which explores a different part of the tree and finds shorter
+   solutions on some cubes.
 
 ## Measured results (kit practice set, local run)
 
 | | solution lengths (moves) | score / 1,000,000 | time |
 |---|---|---|---|
 | house baseline (first ≤22) | 22 × 10 | ~558,000 | ~2 s |
-| this entry | 16, 19, 20, 20, 19, 20, 20, 19, 20, 20 (avg 19.3) | **~671,000** | ~20 s |
+| this entry (v2) | 16, 19, 20, 20, 17, 20, 20, 19, 20, 20 (avg 19.1) | **~685,000** | ~20 s |
+| this entry (v1) | 16, 19, 20, 20, 19, 20, 20, 19, 20, 20 (avg 19.3) | ~671,000 | ~20 s |
+
+A fresh random set of 10 scrambles (16–18 moves, drawn locally) scores
+~681,000 with v2 vs ~677,000 with v1, so the improvement is not fitted to
+the practice set.
 
 Scoring per cube is `200 + 800·min(1, par/moves)²` (par = scramble length − 2).
 Every solution was verified by replaying it on its cube with the kit's own
@@ -50,13 +59,12 @@ twice and `diff -r` the outputs.
 - `LICENSE` — MIT licence for this repository.
 - `NOTICE` — provenance of `cube.mjs` / `twophase.mjs` (cubejs 1.3.2, MIT).
 
-## Submission (not done — needs the user)
+## Submission
 
-This directory is the entry only; nothing has been submitted. To submit, the
-user needs: a GitHub account (the entry must live in a public repo created
-after the bounty opened, at one commit, with `.makefun/owner.json` naming
-the payout wallet), a make.fun account / Solana wallet (sign-in and entry
-signature via the kit CLI, `node cli/makefun.mjs`), and the transcript
-bundle of the agent sessions that built the entry (optional for this bounty
-— `bundle` is marked not required in the requirements — but it is the proof
-the entry is the entrant's own agent's work).
+Submitted to make.fun on 2026-12-01 (submission
+`01a230e6-8455-7157-93c3-902f7e5e90d4`, repo
+https://github.com/tyloo-muse/rubiks-cube-solver, commit
+`21d0507915490ca435e1e20518ad94582147c257`, v1 of this entry). v2 above is
+an improved version to be pushed and resubmitted before the 2026-12-02
+12:00 UTC deadline — make.fun counts only the latest entry before the
+deadline.

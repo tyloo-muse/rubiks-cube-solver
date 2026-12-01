@@ -3,6 +3,9 @@
 // 2013-2017 Petri Lehtinen <petri@digip.org>", "Copyright (c) 2018 Ludovic Fernandez"), ported to an ES module on
 // typed arrays, with one change of driver: solve() keeps searching after its first solution for shorter ones, as
 // Kociemba's own Cube Explorer does, until a node budget is spent. Deterministic: it counts nodes, never the clock.
+// A second change: phase 1 and phase 2 try their moves in reverse order, which explores a different part of the
+// search tree than cubejs's order and finds shorter solutions on some cubes; the order is fixed, so this is still
+// deterministic.
 //
 //   initTables()                                     builds the tables once (about a second)
 //   solve(cube, {maxLength, nodes, first})           {moves, nodes}: the shortest solution it found within maxLength
@@ -330,7 +333,7 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
     if (togo === 0) return dist2(urtodf, urftodlf, frtobr, parity) === 0;
     if (dist2(urtodf, urftodlf, frtobr, parity) > togo) return false;
     const next = NEXT2[last];
-    for (let k = 0; k < next.length; k++) {
+    for (let k = next.length - 1; k >= 0; k--) {
       const m = next[k];
       path[depth] = m;
       if (phase2(depth + 1, togo - 1, T.URtoDF[urtodf * 18 + m], T.URFtoDLF[urftodlf * 18 + m], T.FRtoBR[frtobr * 18 + m], PARITY_MOVE[parity][m], (m / 3) | 0)) return true;
@@ -378,7 +381,7 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
     }
     if (dist1(flip, twist, slice) > togo) return;
     const next = NEXT1[last];
-    for (let k = 0; k < next.length; k++) {
+    for (let k = next.length - 1; k >= 0; k--) {
       const m = next[k];
       path[depth] = m;
       phase1(depth + 1, togo - 1, T.flip[flip * 18 + m], T.twist[twist * 18 + m], (T.FRtoBR[slice * 24 * 18 + m] / 24) | 0, (m / 3) | 0);

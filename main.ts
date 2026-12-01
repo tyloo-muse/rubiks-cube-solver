@@ -18,9 +18,15 @@
 //        nodes is spent. The search counts nodes, never the clock, so two runs
 //        of this program write byte-identical outputs.
 //   Per cube we try all 24 orientations with a 1,250,000-node budget each and
-//   keep the shortest verified solution. On the kit's practice set this scores
-//   about 671,000 of 1,000,000 (baseline: about 558,000), in about 20 seconds
-//   locally for all 10 cubes (limit is 60 s for the whole set).
+//   keep the shortest verified solution, searching only up to 20 moves (a
+//   21- or 22-move answer scores so little that the nodes are better spent
+//   looking for shorter ones). The two-phase search also tries its moves in
+//   reverse order, which explores a different part of the tree and finds
+//   shorter solutions on some cubes. On the kit's practice set this scores
+//   about 685,000 of 1,000,000 (baseline: about 558,000; first version of
+//   this entry: about 671,000), in about 20 seconds locally for all 10 cubes
+//   (limit is 60 s for the whole set). A fresh random set of 10 scrambles
+//   scores about 681,000, so the improvement is not fitted to the practice set.
 //
 // Input/output (from the kit's RULES.txt): a set holds 10 instances i001-i010;
 // each instance's files are under <input>/<id>/, cube.txt holding the 54-letter
@@ -39,7 +45,7 @@ const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // Fixed, deterministic search budgets (node counts, never wall-clock time).
-const MAX_LENGTH = 22;
+const MAX_LENGTH = 20;
 const NODES_PER_ROTATION = 1250000;
 
 // ---------------------------------------------------------------- whole-cube rotations
